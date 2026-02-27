@@ -44,14 +44,107 @@ Both failures become non-fatal warnings, allowing the input device to register n
 May also help other PS3-compatible clone controllers that share Sony's VID/PID
 but do not implement feature report `0xf2`.
 
-## Requirements
+## Tested on
 
-- Linux kernel source headers matching your running kernel
-- `gcc`, `make`, `zstd`
+| Distro | Kernel |
+|--------|--------|
+| Arch Linux | `6.18.9-arch1-2` (standard) |
+| Arch Linux | `6.18.9-arch1-2-15khz` (custom 15khz patch) |
+| Ubuntu / Linux Mint | standard `linux-headers` |
 
 ---
 
 ## Installation
+
+### Arch Linux
+
+#### 1. Install dependencies
+
+```bash
+sudo pacman -S base-devel linux-headers wget
+```
+
+> LTS 커널 사용 중이면 `linux-lts-headers` 를 설치하세요.
+
+#### 2. Download sources
+
+```bash
+mkdir -p ~/ist-ps3-driver/src && cd ~/ist-ps3-driver
+
+KVER=$(uname -r | sed 's/-.*//')
+wget "https://raw.githubusercontent.com/torvalds/linux/v${KVER}/drivers/hid/hid-sony.c" -O src/hid-sony.c
+wget "https://raw.githubusercontent.com/torvalds/linux/v${KVER}/drivers/hid/hid-ids.h"  -O src/hid-ids.h
+```
+
+> If the tag does not exist on GitHub, try `master` instead of `v${KVER}`.
+
+#### 3. Apply patch
+
+```bash
+wget "https://raw.githubusercontent.com/honux77/ist-ps3-driver/main/ist-ps3.patch"
+patch -p1 -d src < ist-ps3.patch
+```
+
+#### 4. Build & install
+
+```bash
+echo 'obj-m := hid-sony.o' > src/Kbuild
+make -C /lib/modules/$(uname -r)/build M=$(pwd)/src modules
+
+zstd -19 -f src/hid-sony.ko -o src/hid-sony.ko.zst
+sudo cp /lib/modules/$(uname -r)/kernel/drivers/hid/hid-sony.ko.zst \
+        /lib/modules/$(uname -r)/kernel/drivers/hid/hid-sony.ko.zst.bak
+sudo cp src/hid-sony.ko.zst /lib/modules/$(uname -r)/kernel/drivers/hid/hid-sony.ko.zst
+sudo depmod -a
+sudo rmmod hid_sony 2>/dev/null; sudo modprobe hid_sony
+```
+
+> **Note:** After a kernel update (`pacman -Syu`) the module reverts to the original.
+> Re-run step 4, or use the DKMS method below to automate this.
+
+---
+
+### Arch Linux (DKMS — recommended)
+
+DKMS automatically rebuilds the module after every kernel update.
+
+```bash
+sudo pacman -S dkms linux-headers
+
+# After completing steps 1–4 above:
+sudo mkdir -p /usr/src/hid-sony-ist-1.0
+sudo cp ~/ist-ps3-driver/src/hid-sony.c  /usr/src/hid-sony-ist-1.0/
+sudo cp ~/ist-ps3-driver/src/hid-ids.h   /usr/src/hid-sony-ist-1.0/
+sudo cp ~/ist-ps3-driver/src/Kbuild      /usr/src/hid-sony-ist-1.0/
+
+sudo tee /usr/src/hid-sony-ist-1.0/dkms.conf << 'EOF'
+PACKAGE_NAME="hid-sony-ist"
+PACKAGE_VERSION="1.0"
+BUILT_MODULE_NAME[0]="hid-sony"
+DEST_MODULE_LOCATION[0]="/kernel/drivers/hid"
+STRIP[0]="no"
+AUTOINSTALL="yes"
+EOF
+
+sudo dkms add hid-sony-ist/1.0
+sudo dkms build hid-sony-ist/1.0
+sudo dkms install hid-sony-ist/1.0
+sudo rmmod hid_sony 2>/dev/null; sudo modprobe hid_sony
+```
+
+**Check DKMS status:**
+```bash
+dkms status
+# hid-sony-ist/1.0, 6.18.9-arch1-2, x86_64: installed
+```
+
+**Remove:**
+```bash
+sudo dkms remove hid-sony-ist/1.0 --all
+sudo rm -rf /usr/src/hid-sony-ist-1.0
+```
+
+---
 
 ### Ubuntu / Linux Mint
 
@@ -90,78 +183,6 @@ sudo cp /lib/modules/$(uname -r)/kernel/drivers/hid/hid-sony.ko.zst \
 sudo cp src/hid-sony.ko.zst /lib/modules/$(uname -r)/kernel/drivers/hid/hid-sony.ko.zst
 sudo depmod -a
 sudo rmmod hid_sony 2>/dev/null; sudo modprobe hid_sony
-```
-
----
-
-### Arch Linux (manual)
-
-```bash
-sudo pacman -S base-devel linux-headers wget
-
-KVER=$(uname -r | sed 's/-.*//')
-mkdir -p ~/ist-ps3-driver/src && cd ~/ist-ps3-driver
-
-wget "https://raw.githubusercontent.com/torvalds/linux/v${KVER}/drivers/hid/hid-sony.c" -O src/hid-sony.c
-wget "https://raw.githubusercontent.com/torvalds/linux/v${KVER}/drivers/hid/hid-ids.h"  -O src/hid-ids.h
-
-wget "https://raw.githubusercontent.com/honux77/ist-ps3-driver/main/ist-ps3.patch"
-patch -p1 -d src < ist-ps3.patch
-
-echo 'obj-m := hid-sony.o' > src/Kbuild
-make -C /lib/modules/$(uname -r)/build M=$(pwd)/src modules
-
-zstd -19 -f src/hid-sony.ko -o src/hid-sony.ko.zst
-sudo cp /lib/modules/$(uname -r)/kernel/drivers/hid/hid-sony.ko.zst \
-        /lib/modules/$(uname -r)/kernel/drivers/hid/hid-sony.ko.zst.bak
-sudo cp src/hid-sony.ko.zst /lib/modules/$(uname -r)/kernel/drivers/hid/hid-sony.ko.zst
-sudo depmod -a
-sudo rmmod hid_sony 2>/dev/null; sudo modprobe hid_sony
-```
-
-> **Note:** On Arch, the kernel updates frequently. The module will revert to the original
-> after `pacman -Syu`. Use the DKMS method below to avoid repeating this.
-
----
-
-### Arch Linux (DKMS — recommended)
-
-DKMS automatically rebuilds the module after every kernel update.
-
-```bash
-sudo pacman -S dkms linux-headers
-
-# After completing the manual steps above (source download + patch):
-sudo mkdir -p /usr/src/hid-sony-ist-1.0
-sudo cp ~/ist-ps3-driver/src/hid-sony.c  /usr/src/hid-sony-ist-1.0/
-sudo cp ~/ist-ps3-driver/src/hid-ids.h   /usr/src/hid-sony-ist-1.0/
-sudo cp ~/ist-ps3-driver/src/Kbuild      /usr/src/hid-sony-ist-1.0/
-
-sudo tee /usr/src/hid-sony-ist-1.0/dkms.conf << 'EOF'
-PACKAGE_NAME="hid-sony-ist"
-PACKAGE_VERSION="1.0"
-BUILT_MODULE_NAME[0]="hid-sony"
-DEST_MODULE_LOCATION[0]="/kernel/drivers/hid"
-STRIP[0]="no"
-AUTOINSTALL="yes"
-EOF
-
-sudo dkms add hid-sony-ist/1.0
-sudo dkms build hid-sony-ist/1.0
-sudo dkms install hid-sony-ist/1.0
-sudo rmmod hid_sony 2>/dev/null; sudo modprobe hid_sony
-```
-
-**Check DKMS status:**
-```bash
-dkms status
-# hid-sony-ist/1.0, 6.12.9-arch1-1, x86_64: installed
-```
-
-**Remove:**
-```bash
-sudo dkms remove hid-sony-ist/1.0 --all
-sudo rm -rf /usr/src/hid-sony-ist-1.0
 ```
 
 ---
