@@ -1,1 +1,0 @@
-./hid-sony.o

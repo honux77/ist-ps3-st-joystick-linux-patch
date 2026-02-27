@@ -1,0 +1,44 @@
+From: honux77 <honux77@gmail.com>
+Subject: [PATCH] HID: sony: make Sixaxis feature report 0xf2 failure non-fatal
+
+IST SOLUTION PS3 (ST) and other clone controllers use Sony's VID/PID
+(054c:0268) but do not implement the Sixaxis feature report 0xf2 used
+to retrieve the MAC address and set operational mode.
+
+Previously, failure to retrieve 0xf2 caused a hard error that prevented
+the input device from being registered ("failed to claim input").
+
+Make these failures non-fatal warnings so clone controllers that do not
+support the Sixaxis protocol extensions can still be used as joysticks.
+
+Tested with: IST SOLUTION PS3 (ST), idVendor=054c idProduct=0268
+---
+ drivers/hid/hid-sony.c | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+--- a/hid-sony.c
++++ b/hid-sony.c
+@@ -1145,8 +1145,9 @@ static int sixaxis_set_operational_usb(struct hid_device *hdev)
+ 	ret = hid_hw_raw_request(hdev, 0xf2, buf, SIXAXIS_REPORT_0xF2_SIZE,
+ 				 HID_FEATURE_REPORT, HID_REQ_GET_REPORT);
+ 	if (ret < 0) {
+-		hid_err(hdev, "can't set operational mode: step 1\n");
+-		goto out;
++		hid_warn(hdev, "can't set operational mode: step 1; assuming already operational\n");
++		ret = 0;
++		goto out;
+ 	}
+
+ 	/*
+@@ -1811,9 +1811,9 @@ static int sony_check_add(struct sony_sc *sc)
+
+ 		if (ret != SIXAXIS_REPORT_0xF2_SIZE) {
+-			hid_err(sc->hdev, "failed to retrieve feature report 0xf2 with the Sixaxis MAC address\n");
+-			ret = ret < 0 ? ret : -EINVAL;
+-			goto out_free;
++			hid_warn(sc->hdev, "failed to retrieve feature report 0xf2 with the Sixaxis MAC address; duplicate check skipped\n");
++			ret = 0;
++			goto out_free;
+ 		}
+
+ 		/*

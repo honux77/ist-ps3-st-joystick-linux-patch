@@ -1,0 +1,13 @@
+# Build artifacts
+src/*.ko
+src/*.ko.zst
+src/*.o
+src/*.mod
+src/*.mod.c
+src/.*.cmd
+src/Module.symvers
+src/modules.order
+src/.module-common.o
+
+# Claude settings
+.claude/
